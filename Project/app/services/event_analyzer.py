@@ -12,3 +12,6 @@ def extract_event_themes(description: str, candidate_labels=None):
         candidate_labels = ["AI", "healthcare", "blockchain", "education", "sustainability"]
     result = classifier(description, candidate_labels)
     return result["labels"][:3] # top 3 themes
+
+analyze_event = extract_event_themes
+

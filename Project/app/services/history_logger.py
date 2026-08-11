@@ -20,3 +20,14 @@ def load_history():
         with open(HISTORY_FILE, "r") as f:
             return json.load(f)
     return []
+
+get_history = load_history
+
+def log_session(description, interests, topics, suggestions):
+    log_conversation({
+        "description": description,
+        "interests": interests,
+        "topics": topics,
+        "suggestions": suggestions
+    })
+
