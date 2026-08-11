@@ -10,7 +10,79 @@ st.set_page_config(
 )
 
 import os
+import sys
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+
 BASE_URL = os.getenv("API_URL", "http://127.0.0.1:8000")
+
+def api_generate_conversation(description, interests):
+    try:
+        response = requests.post(f"{BASE_URL}/generate-conversation", json={"description": description, "interests": interests}, timeout=30)
+        if response.status_code == 200:
+            return response.json()
+    except Exception:
+        pass
+    try:
+        from app.services import event_analyzer, topic_generator, history_logger
+        themes = event_analyzer.analyze_event(description)
+        suggestions = topic_generator.generate_topics(themes, interests)
+        history_logger.log_session(description, interests, themes, suggestions)
+        return {"topics": themes, "suggestions": suggestions}
+    except Exception as e:
+        return None
+
+def api_fact_check(query):
+    try:
+        response = requests.post(f"{BASE_URL}/fact-check", json={"query": query}, timeout=15)
+        if response.status_code == 200:
+            return response.json().get("summary", "")
+    except Exception:
+        pass
+    try:
+        from app.services import fact_checker
+        return fact_checker.fact_check(query)
+    except Exception as e:
+        return f"Fact checking failed: {e}"
+
+def api_get_history():
+    try:
+        response = requests.get(f"{BASE_URL}/history", timeout=5)
+        if response.status_code == 200:
+            return response.json()
+    except Exception:
+        pass
+    try:
+        from app.services import history_logger
+        return history_logger.get_history()
+    except Exception:
+        return []
+
+def api_get_feedback():
+    try:
+        response = requests.get(f"{BASE_URL}/feedback", timeout=5)
+        if response.status_code == 200:
+            return response.json()
+    except Exception:
+        pass
+    try:
+        from app.services import feedback_logger
+        return feedback_logger.get_feedback()
+    except Exception:
+        return []
+
+def api_post_feedback(suggestion, action):
+    try:
+        resp = requests.post(f"{BASE_URL}/feedback", json={"suggestion": suggestion, "action": action}, timeout=5)
+        if resp.status_code == 200:
+            return True
+    except Exception:
+        pass
+    try:
+        from app.services import feedback_logger
+        feedback_logger.log_feedback(suggestion, action)
+        return True
+    except Exception:
+        return False
 
 # ─── Custom CSS: Glassmorphism + Professional Styling ───
 st.markdown("""
@@ -565,8 +637,8 @@ with st.sidebar:
 
     st.markdown("### ⚡ Quick Stats")
     try:
-        hist = requests.get(f"{BASE_URL}/history", timeout=3).json()
-        fb = requests.get(f"{BASE_URL}/feedback", timeout=3).json()
+        hist = api_get_history()
+        fb = api_get_feedback()
         hist_count = len(hist) if isinstance(hist, list) else 0
         fb_count = len(fb) if isinstance(fb, list) else 0
     except Exception:
@@ -630,41 +702,37 @@ with tab1:
         st.markdown('<span style="color: #64748b; font-size: 0.8rem; font-weight: 700; letter-spacing: 1px; display: block; margin-bottom: 12px; text-transform: uppercase;">Recent Sessions</span>', unsafe_allow_html=True)
         
         try:
-            response = requests.get(f"{BASE_URL}/history", timeout=30)
-            if response.status_code == 200:
-                history = response.json()
-                if history:
-                    for idx, item in enumerate(reversed(history[-5:])): # Show last 5
-                        timestamp = item.get("created_at", item.get("timestamp", "N/A"))
-                        event_desc = item.get("event_description", item.get("description", "N/A"))
-                        themes = item.get("themes", item.get("topics", []))
-                        interests = item.get("interests", [])
-                        suggestions = item.get("suggestions", [])
-                        if not suggestions and "content" in item:
-                            suggestions = [s.get("starter", s) if isinstance(s, dict) else s for s in item["content"].get("conversation_starters", [])]
-                        
-                        st.markdown(f"""
-                        <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.05); border-radius: 16px; padding: 16px; margin-bottom: 8px; box-shadow: 0 4px 15px rgba(0,0,0,0.2);">
-                            <div style="color: rgba(200, 200, 230, 0.4); font-size: 0.75rem; font-weight: 600; margin-bottom: 4px;">🕒 {timestamp}</div>
-                            <div style="color: #ffffff; font-size: 0.9rem; font-weight: 600; margin-bottom: 6px; line-height: 1.4;">📌 {event_desc[:55]}...</div>
-                            <div style="color: rgba(200, 200, 230, 0.7); font-size: 0.8rem; line-height: 1.4;">
-                                <strong>Themes:</strong> {', '.join(themes[:2]) if themes else 'None'}
-                            </div>
+            history = api_get_history()
+            if history:
+                for idx, item in enumerate(reversed(history[-5:])): # Show last 5
+                    timestamp = item.get("created_at", item.get("timestamp", "N/A"))
+                    event_desc = item.get("event_description", item.get("description", "N/A"))
+                    themes = item.get("themes", item.get("topics", []))
+                    interests = item.get("interests", [])
+                    suggestions = item.get("suggestions", [])
+                    if not suggestions and "content" in item:
+                        suggestions = [s.get("starter", s) if isinstance(s, dict) else s for s in item["content"].get("conversation_starters", [])]
+                    
+                    st.markdown(f"""
+                    <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.05); border-radius: 16px; padding: 16px; margin-bottom: 8px; box-shadow: 0 4px 15px rgba(0,0,0,0.2);">
+                        <div style="color: rgba(200, 200, 230, 0.4); font-size: 0.75rem; font-weight: 600; margin-bottom: 4px;">🕒 {timestamp}</div>
+                        <div style="color: #ffffff; font-size: 0.9rem; font-weight: 600; margin-bottom: 6px; line-height: 1.4;">📌 {event_desc[:55]}...</div>
+                        <div style="color: rgba(200, 200, 230, 0.7); font-size: 0.8rem; line-height: 1.4;">
+                            <strong>Themes:</strong> {', '.join(themes[:2]) if themes else 'None'}
                         </div>
-                        """, unsafe_allow_html=True)
-                        
-                        if st.button("📂 Open Session", key=f"load_session_{idx}", use_container_width=True):
-                            st.session_state["topics"] = themes
-                            st.session_state["suggestions"] = suggestions
-                            st.session_state["loaded_desc"] = event_desc
-                            st.session_state["loaded_interests"] = ", ".join(interests)
-                            st.rerun()
-                else:
-                    st.info("📭 No past chats found.")
+                    </div>
+                    """, unsafe_allow_html=True)
+                    
+                    if st.button("📂 Open Session", key=f"load_session_{idx}", use_container_width=True):
+                        st.session_state["topics"] = themes
+                        st.session_state["suggestions"] = suggestions
+                        st.session_state["loaded_desc"] = event_desc
+                        st.session_state["loaded_interests"] = ", ".join(interests)
+                        st.rerun()
             else:
-                st.error("Failed to load history.")
-        except Exception:
-            st.error("🔌 Backend server not reachable.")
+                st.info("📭 No past chats found.")
+        except Exception as e:
+            st.error(f"Error loading history: {e}")
 
     # ─── RIGHT COLUMN: Active Workspace ───
     with col_workspace:
@@ -695,27 +763,15 @@ with tab1:
                 col1, col2, col3 = st.columns([1.5, 1.5, 9])
                 with col1:
                     if st.button("👍", key=f"like_{i}"):
-                        try:
-                            resp = requests.post(
-                                f"{BASE_URL}/feedback",
-                                json={"suggestion": suggestion, "action": "thumbs_up"},
-                                timeout=10
-                            )
-                            if resp.status_code == 200:
-                                st.success("Saved!")
-                        except Exception:
+                        if api_post_feedback(suggestion, "thumbs_up"):
+                            st.success("Saved!")
+                        else:
                             st.error("Error.")
                 with col2:
                     if st.button("👎", key=f"dislike_{i}"):
-                        try:
-                            resp = requests.post(
-                                f"{BASE_URL}/feedback",
-                                json={"suggestion": suggestion, "action": "thumbs_down"},
-                                timeout=10
-                            )
-                            if resp.status_code == 200:
-                                st.info("Noted.")
-                        except Exception:
+                        if api_post_feedback(suggestion, "thumbs_down"):
+                            st.info("Noted.")
+                        else:
                             st.error("Error.")
                 st.markdown('</div>', unsafe_allow_html=True)
             st.markdown('</div>', unsafe_allow_html=True)
@@ -764,22 +820,15 @@ with tab1:
                 }
 
                 with st.spinner("🧠 AI is crafting your starters..."):
-                    try:
-                        response = requests.post(f"{BASE_URL}/generate-conversation", json=payload, timeout=60)
-
-                        if response.status_code == 200:
-                            data = response.json()
-                            st.session_state["topics"] = data["topics"]
-                            st.session_state["suggestions"] = data["suggestions"]
-                            st.session_state["loaded_desc"] = event_description
-                            st.session_state["loaded_interests"] = user_interests
-                            st.rerun()
-                        else:
-                            st.error("❌ Failed to generate conversation starters.")
-                    except requests.exceptions.ConnectionError:
-                        st.error("🔌 Cannot connect to backend.")
-                    except Exception as e:
-                        st.error(f"⚠️ Error: {e}")
+                    data = api_generate_conversation(event_description, [i.strip() for i in user_interests.split(",")])
+                    if data and "topics" in data and "suggestions" in data:
+                        st.session_state["topics"] = data["topics"]
+                        st.session_state["suggestions"] = data["suggestions"]
+                        st.session_state["loaded_desc"] = event_description
+                        st.session_state["loaded_interests"] = user_interests
+                        st.rerun()
+                    else:
+                        st.error("❌ Failed to generate conversation starters.")
             else:
                 st.warning("⚠️ Please fill in both fields.")
 
@@ -805,20 +854,14 @@ with tab2:
     if fact_clicked:
         if query:
             with st.spinner("🔎 Looking up information..."):
-                try:
-                    response = requests.post(f"{BASE_URL}/fact-check", json={"query": query}, timeout=15)
-                    if response.status_code == 200:
-                        summary = response.json()["summary"]
-                        st.markdown(
-                            f'<div class="fact-result">✅ <strong>Result:</strong><br><br>{summary}</div>',
-                            unsafe_allow_html=True
-                        )
-                    else:
-                        st.error("❌ Fact-checking failed.")
-                except requests.exceptions.ConnectionError:
-                    st.error("🔌 Cannot connect to backend.")
-                except Exception as e:
-                    st.error(f"⚠️ Error: {e}")
+                summary = api_fact_check(query)
+                if summary:
+                    st.markdown(
+                        f'<div class="fact-result">✅ <strong>Result:</strong><br><br>{summary}</div>',
+                        unsafe_allow_html=True
+                    )
+                else:
+                    st.error("❌ Fact-checking failed.")
         else:
             st.warning("⚠️ Please enter a topic to fact-check.")
 
@@ -834,20 +877,11 @@ with tab3:
     )
 
     if st.button("🔄 Load History", use_container_width=True):
-        try:
-            response = requests.get(f"{BASE_URL}/history", timeout=10)
-            if response.status_code == 200:
-                history = response.json()
-                if history:
-                    st.session_state["history_data"] = history
-                else:
-                    st.info("📭 No history found yet. Generate some conversation starters first!")
-            else:
-                st.error("❌ Failed to load history.")
-        except requests.exceptions.ConnectionError:
-            st.error("🔌 Cannot connect to backend.")
-        except Exception as e:
-            st.error(f"⚠️ Error: {e}")
+        history = api_get_history()
+        if history:
+            st.session_state["history_data"] = history
+        else:
+            st.info("📭 No history found yet. Generate some conversation starters first!")
 
     st.markdown('</div>', unsafe_allow_html=True)
 
@@ -900,20 +934,11 @@ with tab4:
     )
 
     if st.button("🔄 Load Feedback", use_container_width=True):
-        try:
-            response = requests.get(f"{BASE_URL}/feedback", timeout=10)
-            if response.status_code == 200:
-                feedback_data = response.json()
-                if feedback_data:
-                    st.session_state["feedback_data"] = feedback_data
-                else:
-                    st.info("📭 No feedback submitted yet.")
-            else:
-                st.error("❌ Failed to load feedback.")
-        except requests.exceptions.ConnectionError:
-            st.error("🔌 Cannot connect to backend.")
-        except Exception as e:
-            st.error(f"⚠️ Error: {e}")
+        feedback_data = api_get_feedback()
+        if feedback_data:
+            st.session_state["feedback_data"] = feedback_data
+        else:
+            st.info("📭 No feedback submitted yet.")
 
     st.markdown('</div>', unsafe_allow_html=True)
 
